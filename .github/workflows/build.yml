@@ -18,7 +18,7 @@ jobs:
       - name: Install build dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y make curl libicu-dev clang lld python3 librsvg2-bin
+          sudo apt-get install -y make curl libicu-dev clang lld python3 librsvg2-bin imagemagick
       - name: Install libssl1.1 for PkgTool.Core
         run: |
           url="https://archive.ubuntu.com/ubuntu/pool/main/o/openssl/libssl1.1_1.1.1f-1ubuntu2.24_amd64.deb"
@@ -69,7 +69,10 @@ jobs:
       - name: Prepare package assets
         run: |
           mkdir -p sce_sys/about
-          rsvg-convert -w 512 -h 512 assets/icon0.svg -o sce_sys/icon0.png
+          rsvg-convert -w 512 -h 512 assets/icon0.svg -o sce_sys/icon0-rgba.png
+          convert sce_sys/icon0-rgba.png -background black -alpha remove -alpha off -depth 8 PNG24:sce_sys/icon0.png
+          rm sce_sys/icon0-rgba.png
+          file sce_sys/icon0.png | grep -E '512 x 512, 8-bit/color RGB'
           rs="$(find "$OO_PS4_TOOLCHAIN" -name right.sprx -print -quit)"
           test -n "$rs"
           cp "$rs" sce_sys/about/right.sprx
