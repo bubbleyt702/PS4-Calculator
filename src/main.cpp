@@ -8,7 +8,7 @@ static void logStage(const char* message){FILE* f=fopen("/data/PS4-Calculator.lo
 static void stayAlive(){for(;;)SDL_Delay(1000);}
 
 static const int W=1280,H=720;
-static const char* keys[20]={"AC","DEL","/","X","7","8","9","-","4","5","6","+","1","2","3","=","0","00",".","%"};
+static const char* keys[28]={"MC","MR","M+","M-","(",")","+/-","%","AC","DEL","/","X","7","8","9","-","4","5","6","+","1","2","3","=","0","00",".","HIST"};
 static SDL_Color col(int r,int g,int b){return SDL_Color{(Uint8)r,(Uint8)g,(Uint8)b,255};}
 static const unsigned char* glyph(char c){
  static const unsigned char z[7]={0,0,0,0,0,0,0};
@@ -20,16 +20,34 @@ static const unsigned char* glyph(char c){
 }
 static void drawText(SDL_Renderer*r,const char*s,int x,int y,int scale,SDL_Color c){SDL_SetRenderDrawColor(r,c.r,c.g,c.b,255);for(;*s;s++,x+=6*scale){auto g=glyph(*s);for(int yy=0;yy<7;yy++)for(int xx=0;xx<5;xx++)if(g[yy]&(1<<(4-xx))){SDL_Rect p{x+xx*scale,y+yy*scale,scale,scale};SDL_RenderFillRect(r,&p);}}}
 static void box(SDL_Renderer*r,int x,int y,int w,int h,SDL_Color c,bool edge=false){SDL_SetRenderDrawColor(r,c.r,c.g,c.b,255);SDL_Rect q{x,y,w,h};if(edge)SDL_RenderDrawRect(r,&q);else SDL_RenderFillRect(r,&q);}
+struct Parser{
+ const char*p;bool bad=false;
+ void ws(){while(*p==' '||*p=='\t')p++;}
+ double expr(){double v=term();for(;;){ws();if(*p=='+'){p++;v+=term();}else if(*p=='-'){p++;v-=term();}else break;}return v;}
+ double term(){double v=factor();for(;;){ws();if(*p=='*'||*p=='X'||*p=='x'){p++;v*=factor();}else if(*p=='/'){p++;double q=factor();if(q==0){bad=true;return 0;}v/=q;}else break;}return v;}
+ double factor(){ws();if(*p=='+'){p++;return factor();}if(*p=='-'){p++;return -factor();}if(*p=='('){p++;double v=expr();ws();if(*p!=')')bad=true;else p++;return v;}char*e=nullptr;double v=strtod(p,&e);if(e==p){bad=true;return 0;}p=e;return v;}
+};
 struct Calculator{
- char display[64]="0";double saved=0;char op=0;bool fresh=true,error=false;
- void clear(){strcpy(display,"0");saved=0;op=0;fresh=true;error=false;}
- double val(){return atof(display);}
- void digit(const char*s){if(error)clear();if(fresh){strcpy(display,"0");fresh=false;}if(!strcmp(s,"00")){if(strcmp(display,"0")&&strlen(display)<18)strcat(display,"00");return;}if(!strcmp(display,"0"))strcpy(display,s);else if(strlen(display)<18)strcat(display,s);}
- void decimal(){if(error)clear();if(fresh){strcpy(display,"0");fresh=false;}if(!strchr(display,'.'))strcat(display,".");}
- void back(){if(error){clear();return;}if(fresh){strcpy(display,"0");fresh=false;return;}size_t n=strlen(display);if(n<=1)strcpy(display,"0");else display[n-1]=0;}
- void calc(){if(!op||error)return;double b=val(),v=saved;if(op=='+')v+=b;else if(op=='-')v-=b;else if(op=='X')v*=b;else if(op=='/'&&b!=0)v/=b;else if(op=='/') {error=true;strcpy(display,"ERROR");op=0;return;}if(!std::isfinite(v)){error=true;strcpy(display,"ERROR");op=0;return;}snprintf(display,sizeof(display),"%.10g",v);op=0;fresh=true;}
- void oper(char o){if(error)return;if(op&&!fresh)calc();saved=val();op=o;fresh=true;}
- void press(int i){if(i==0){clear();return;}if(i==1){back();return;}if(i==2){oper('/');return;}if(i==3){oper('X');return;}if(i==7){oper('-');return;}if(i==11){oper('+');return;}if(i==15){calc();return;}if(i==18){decimal();return;}if(i==19){if(!error){snprintf(display,sizeof(display),"%.10g",val()/100.0);fresh=true;}return;}digit(keys[i]);}
+ char expression[128]="0",result[64]="0",history[6][160]{};
+ int historyCount=0;double memory=0;bool fresh=true,error=false,historyView=false;
+ double evaluate(const char*src,bool&ok){Parser p{src,false};double v=p.expr();p.ws();ok=!p.bad&&*p==0&&std::isfinite(v);return v;}
+ void clear(){strcpy(expression,"0");strcpy(result,"0");fresh=true;error=false;historyView=false;}
+ void append(const char*t){if(error)clear();size_t n=strlen(expression),m=strlen(t);if(fresh){if(!strcmp(expression,"0"))expression[0]=0;fresh=false;}if(n+m<sizeof(expression)-1){if(!strcmp(expression,"0")&&t[0]>='0'&&t[0]<='9')expression[0]=0;strcat(expression,t);}}
+ void digit(const char*t){if(error)clear();if(fresh){if(!strcmp(expression,"0"))expression[0]=0;fresh=false;}if(strlen(expression)+strlen(t)<sizeof(expression)-1){if(!strcmp(expression,"0"))expression[0]=0;strcat(expression,t);}}
+ void decimal(){if(error)clear();int i=(int)strlen(expression)-1;while(i>=0&&((expression[i]>='0'&&expression[i]<='9')||expression[i]=='.'))i--;for(int j=i+1;j<(int)strlen(expression);j++)if(expression[j]=='.')return;append(".");}
+ void back(){if(historyView){historyView=false;return;}if(error){clear();return;}size_t n=strlen(expression);if(n>1)expression[n-1]=0;else strcpy(expression,"0");fresh=false;}
+ void sign(){if(error)clear();int n=(int)strlen(expression),i=n-1;while(i>=0&&((expression[i]>='0'&&expression[i]<='9')||expression[i]=='.'))i--;if(i==n-1)return;if(i>=0&&expression[i]=='-'&&(i==0||strchr("(+-X*/",expression[i-1]))){memmove(expression+i,expression+i+1,n-i);}else if(n+1<sizeof(expression)){memmove(expression+i+2,expression+i+1,n-i);expression[i+1]='-';}}
+ void percent(){bool ok=false;double v=evaluate(expression,ok);if(!ok){error=true;strcpy(result,"ERROR");return;}v/=100.0;snprintf(expression,sizeof(expression),"%.12g",v);snprintf(result,sizeof(result),"%.12g",v);fresh=true;}
+ void calculate(){if(historyView){historyView=false;return;}bool ok=false;double v=evaluate(expression,ok);if(!ok){error=true;strcpy(result,"ERROR");return;}char line[160];snprintf(line,sizeof(line),"%s = %.12g",expression,v);for(int i=5;i>0;i--)strcpy(history[i],history[i-1]);strncpy(history[0],line,sizeof(history[0])-1);history[0][sizeof(history[0])-1]=0;if(historyCount<6)historyCount++;snprintf(result,sizeof(result),"%.12g",v);snprintf(expression,sizeof(expression),"%.12g",v);fresh=true;error=false;}
+ void press(int i){
+ if(i==0){memory=0;return;}if(i==1){snprintf(expression,sizeof(expression),"%.12g",memory);fresh=true;return;}
+ if(i==2||i==3){bool ok=false;double v=evaluate(expression,ok);if(ok)memory+=(i==2?v:-v);return;}
+ if(i==4){append("(");return;}if(i==5){append(")");return;}if(i==6){sign();return;}if(i==7){percent();return;}
+ if(i==8){clear();return;}if(i==9){back();return;}if(i==10){append("/");return;}if(i==11){append("X");return;}
+ if(i==15){append("-");return;}if(i==19){append("+");return;}if(i==23){calculate();return;}
+ if(i==24){digit("0");return;}if(i==25){digit("00");return;}if(i==26){decimal();return;}if(i==27){historyView=!historyView;return;}
+ if(i==12)digit("7");else if(i==13)digit("8");else if(i==14)digit("9");else if(i==16)digit("4");else if(i==17)digit("5");else if(i==18)digit("6");else if(i==20)digit("1");else if(i==21)digit("2");else if(i==22)digit("3");
+ }
 };
 int main(int argc,char**argv){
  (void)argc;(void)argv;logStage("ENTRY");
@@ -41,11 +59,15 @@ int main(int argc,char**argv){
  SDL_Renderer*r=SDL_CreateRenderer(w,-1,SDL_RENDERER_ACCELERATED|SDL_RENDERER_PRESENTVSYNC);if(!r)r=SDL_CreateRenderer(w,-1,0);if(!r){logStage("RENDERER_CREATE_FAILED");stayAlive();}
  logStage("RENDERER_CREATE_OK");
  SDL_RenderSetLogicalSize(r,W,H);Calculator c;int selected=0;bool run=true;
- while(run){SDL_Event e;while(SDL_PollEvent(&e)){if(e.type==SDL_QUIT)run=false;if(e.type==SDL_KEYDOWN){auto k=e.key.keysym.sym;if(k==SDLK_ESCAPE)run=false;else if(k==SDLK_LEFT)selected=(selected+19)%20;else if(k==SDLK_RIGHT)selected=(selected+1)%20;else if(k==SDLK_UP)selected=(selected+16)%20;else if(k==SDLK_DOWN)selected=(selected+4)%20;else if(k==SDLK_RETURN||k==SDLK_SPACE)c.press(selected);else if(k>=SDLK_0&&k<=SDLK_9){char n[2]={(char)('0'+k-SDLK_0),0};c.digit(n);}else if(k==SDLK_BACKSPACE)c.back();else if(k==SDLK_PERIOD)c.decimal();else if(k==SDLK_PLUS)c.oper('+');else if(k==SDLK_MINUS)c.oper('-');else if(k==SDLK_SLASH)c.oper('/');}
+ while(run){SDL_Event e;while(SDL_PollEvent(&e)){if(e.type==SDL_QUIT)run=false;if(e.type==SDL_KEYDOWN){auto k=e.key.keysym.sym;if(k==SDLK_ESCAPE)run=false;else if(k==SDLK_LEFT)selected=(selected+27)%28;else if(k==SDLK_RIGHT)selected=(selected+1)%28;else if(k==SDLK_UP)selected=(selected+24)%28;else if(k==SDLK_DOWN)selected=(selected+4)%28;else if(k==SDLK_RETURN||k==SDLK_SPACE)c.press(selected);else if(k>=SDLK_0&&k<=SDLK_9){char n[2]={(char)('0'+k-SDLK_0),0};c.digit(n);}else if(k==SDLK_BACKSPACE)c.back();else if(k==SDLK_PERIOD)c.decimal();else if(k==SDLK_PLUS)c.oper('+');else if(k==SDLK_MINUS)c.oper('-');else if(k==SDLK_SLASH)c.oper('/');}
  if(e.type==SDL_CONTROLLERBUTTONDOWN){switch(e.cbutton.button){case SDL_CONTROLLER_BUTTON_DPAD_LEFT:selected=(selected+19)%20;break;case SDL_CONTROLLER_BUTTON_DPAD_RIGHT:selected=(selected+1)%20;break;case SDL_CONTROLLER_BUTTON_DPAD_UP:selected=(selected+16)%20;break;case SDL_CONTROLLER_BUTTON_DPAD_DOWN:selected=(selected+4)%20;break;case SDL_CONTROLLER_BUTTON_A:c.press(selected);break;case SDL_CONTROLLER_BUTTON_B:c.back();break;case SDL_CONTROLLER_BUTTON_Y:c.clear();break;case SDL_CONTROLLER_BUTTON_START:run=false;break;}}}
- box(r,0,0,W,H,col(8,12,24));box(r,0,0,W,8,col(0,112,255));drawText(r,"PS4 CALCULATOR",72,42,5,col(240,246,255));drawText(r,"VERSION 1.0",74,91,2,col(95,153,230));
- box(r,72,145,1136,150,col(15,24,44));box(r,72,145,1136,150,col(28,104,220),true);drawText(r,c.display,108,210,7,c.error?col(255,100,100):col(255,255,255));if(c.op){char o[2]={c.op,0};drawText(r,o,1080,205,5,col(70,160,255));}
- const int left=72,top=320,bw=272,bh=66,gap=16;for(int i=0;i<20;i++){int row=i/4,cc=i%4,x=left+cc*(bw+gap),y=top+row*(bh+10);bool chosen=i==selected;box(r,x,y,bw,bh,chosen?col(20,105,220):((i<4||i==15)?col(18,68,130):col(20,30,51)));box(r,x,y,bw,bh,chosen?col(120,190,255):col(38,70,112),true);int scale=strlen(keys[i])>1?3:5;int tw=(int)strlen(keys[i])*6*scale;drawText(r,keys[i],x+(bw-tw)/2,y+(bh-7*scale)/2,scale,col(245,249,255));}
- drawText(r,"X SELECT   O DELETE   TRIANGLE CLEAR   OPTIONS EXIT",72,680,2,col(90,130,185));SDL_RenderPresent(r);SDL_Delay(12);}
+ box(r,0,0,W,H,col(7,11,22));box(r,0,0,W,7,col(35,130,245));drawText(r,"PS4 CALCULATOR",72,34,5,col(238,245,255));drawText(r,"V2.0",74,82,2,col(105,157,220));
+ box(r,72,125,1136,166,col(14,23,42));box(r,72,125,1136,166,col(38,91,155),true);
+ drawText(r,c.historyView?"HISTORY":"EXPRESSION",100,145,2,col(103,158,224));
+ if(c.historyView){for(int h=0;h<c.historyCount;h++)drawText(r,c.history[h],100,180+h*17,2,col(235,242,252));if(!c.historyCount)drawText(r,"NO HISTORY",100,190,3,col(150,170,200));}
+ else{drawText(r,c.expression,100,183,3,col(190,210,238));drawText(r,c.result,100,224,5,c.error?col(255,105,105):col(255,255,255));}
+ const int left=72,top=312,bw=272,bh=48,gap=16;for(int i=0;i<28;i++){int row=i/4,cc=i%4,x=left+cc*(bw+gap),y=top+row*(bh+8);bool chosen=i==selected;box(r,x,y,bw,bh,chosen?col(20,93,170):((i<8||i==23||i==27)?col(18,52,91):col(17,28,47)));box(r,x,y,bw,bh,chosen?col(100,174,245):col(37,65,99),true);int scale=strlen(keys[i])>2?2:3;int tw=(int)strlen(keys[i])*6*scale;drawText(r,keys[i],x+(bw-tw)/2,y+(bh-7*scale)/2,scale,col(245,249,255));}
+ drawText(r,"X SELECT   O DELETE   TRIANGLE CLEAR   OPTIONS EXIT",72,704,2,col(90,130,185));
+SDL_RenderPresent(r);SDL_Delay(12);}
  logStage("UI_LOOP_EXITED");SDL_DestroyRenderer(r);SDL_DestroyWindow(w);SDL_Quit();logStage("SDL_CLEANUP_DONE");stayAlive();
 }
