@@ -69,7 +69,14 @@ int main(int argc,char**argv){
  if(e.type==SDL_JOYDEVICEADDED&&rawJoystick==nullptr){rawJoystick=SDL_JoystickOpen(e.jdevice.which);if(rawJoystick)logStage("RAW_JOYSTICK_HOTPLUG_OPEN_OK");}
  if(e.type==SDL_JOYDEVICEREMOVED&&rawJoystick&&e.jdevice.which==SDL_JoystickInstanceID(rawJoystick)){SDL_JoystickClose(rawJoystick);rawJoystick=nullptr;logStage("RAW_JOYSTICK_REMOVED");}
  if(e.type==SDL_JOYHATMOTION){if(e.jhat.value&SDL_HAT_LEFT)selected=(selected+27)%28;else if(e.jhat.value&SDL_HAT_RIGHT)selected=(selected+1)%28;else if(e.jhat.value&SDL_HAT_UP)selected=(selected+24)%28;else if(e.jhat.value&SDL_HAT_DOWN)selected=(selected+4)%28;}
- // Raw joystick buttons are deliberately ignored: they are not reliably mapped across DS4 input drivers.
+ // DS4 raw joystick fallback: explicit button mappings only; never treat every button as confirm.
+ if(e.type==SDL_JOYBUTTONDOWN){
+   const Uint8 b=e.jbutton.button;
+   if(b==1){logStage("RAW_DS4_CROSS_CONFIRM");c.press(selected);}
+   else if(b==2){logStage("RAW_DS4_CIRCLE_DELETE");c.back();}
+   else if(b==3){logStage("RAW_DS4_TRIANGLE_CLEAR");c.clear();}
+   else if(b==9){logStage("RAW_DS4_OPTIONS_EXIT");run=false;}
+ }
  if(e.type==SDL_CONTROLLERBUTTONDOWN){if(e.cbutton.button==SDL_CONTROLLER_BUTTON_A){logStage("GAMECONTROLLER_CROSS_CONFIRM");c.press(selected);}else if(e.cbutton.button==SDL_CONTROLLER_BUTTON_B){logStage("GAMECONTROLLER_CIRCLE_DELETE");c.back();}else if(e.cbutton.button==SDL_CONTROLLER_BUTTON_Y){logStage("GAMECONTROLLER_TRIANGLE_CLEAR");c.clear();}else if(e.cbutton.button==SDL_CONTROLLER_BUTTON_START){run=false;}}
  if(e.type==SDL_JOYAXISMOTION&&(e.jaxis.axis==0||e.jaxis.axis==1)){if(e.jaxis.axis==0&&e.jaxis.value < -16000)selected=(selected+27)%28;else if(e.jaxis.axis==0&&e.jaxis.value > 16000)selected=(selected+1)%28;else if(e.jaxis.axis==1&&e.jaxis.value < -16000)selected=(selected+24)%28;else if(e.jaxis.axis==1&&e.jaxis.value > 16000)selected=(selected+4)%28;}
  if(e.type==SDL_CONTROLLERDEVICEADDED&&controller==nullptr){if(SDL_IsGameController(e.cdevice.which)){controller=SDL_GameControllerOpen(e.cdevice.which);if(controller)logStage("GAMECONTROLLER_HOTPLUG_OPEN_OK");}}
