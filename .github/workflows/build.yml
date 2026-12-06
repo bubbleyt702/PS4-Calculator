@@ -68,7 +68,7 @@ jobs:
           tar -xzf SDL2.tar.gz -C "$OO_PS4_TOOLCHAIN"
       - name: Prepare package assets
         run: |
-          mkdir -p sce_sys/about
+          mkdir -p sce_sys/about sce_module
           rsvg-convert -w 512 -h 512 assets/icon0.svg -o sce_sys/icon0-rgba.png
           convert sce_sys/icon0-rgba.png -background black -alpha remove -alpha off -depth 8 PNG24:sce_sys/icon0.png
           rm sce_sys/icon0-rgba.png
@@ -76,6 +76,11 @@ jobs:
           rs="$(find "$OO_PS4_TOOLCHAIN" -name right.sprx -print -quit)"
           test -n "$rs"
           cp "$rs" sce_sys/about/right.sprx
+          # OpenOrbis requires these compatibility modules in every homebrew PKG.
+          test -s "$OO_PS4_TOOLCHAIN/bin/data/modules/libc.prx"
+          test -s "$OO_PS4_TOOLCHAIN/bin/data/modules/libSceFios2.prx"
+          cp "$OO_PS4_TOOLCHAIN/bin/data/modules/libc.prx" sce_module/libc.prx
+          cp "$OO_PS4_TOOLCHAIN/bin/data/modules/libSceFios2.prx" sce_module/libSceFios2.prx
       - name: Build PKG
         run: |
           clangxx="$(find "$OO_PS4_TOOLCHAIN" -type f -name clang++ -print -quit)"
@@ -96,6 +101,8 @@ jobs:
           find extracted -maxdepth 5 -type f -printf '%P (%s bytes)\\n' | sort
           test -s extracted/uroot/eboot.bin
           test -s extracted/uroot/sce_sys/about/right.sprx
+          test -s extracted/uroot/sce_module/libc.prx
+          test -s extracted/uroot/sce_module/libSceFios2.prx
           echo "$entries" | grep -q 'PARAM_SFO'
           echo "$entries" | grep -q 'ICON0_PNG'
       - name: Upload PS4 package artifact
