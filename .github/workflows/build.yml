@@ -15,6 +15,14 @@ jobs:
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v4
+      - name: Cache OpenOrbis toolchain and SDL2 archives
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/oo
+            oo.tar.gz
+            SDL2.tar.gz
+          key: ps4-calculator-oo054-sdl10-v1
       - name: Install build dependencies
         run: |
           sudo apt-get update
@@ -56,15 +64,15 @@ jobs:
 
       - name: Download OpenOrbis Toolchain v0.5.4
         run: |
-          curl -fsSL https://github.com/OpenOrbis/OpenOrbis-PS4-Toolchain/releases/download/v0.5.4/toolchain-llvm-18.tar.gz -o oo.tar.gz
+          if [ ! -s oo.tar.gz ]; then curl -fsSL https://github.com/OpenOrbis/OpenOrbis-PS4-Toolchain/releases/download/v0.5.4/toolchain-llvm-18.tar.gz -o oo.tar.gz; fi
           mkdir -p "$HOME/oo"
-          tar -xzf oo.tar.gz -C "$HOME/oo"
+          if ! find "$HOME/oo" -name link.x -print -quit | grep -q .; then tar -xzf oo.tar.gz -C "$HOME/oo"; fi
           root="$(dirname "$(find "$HOME/oo" -name link.x -print -quit)")"
           test -n "$root"
           echo "OO_PS4_TOOLCHAIN=$root" >> "$GITHUB_ENV"
       - name: Install SDL2 PS4 port
         run: |
-          curl -fsSL https://github.com/OpenOrbis/SDL-PS4/releases/download/v1.0/SDL2.tar.gz -o SDL2.tar.gz
+          if [ ! -s SDL2.tar.gz ]; then curl -fsSL https://github.com/OpenOrbis/SDL-PS4/releases/download/v1.0/SDL2.tar.gz -o SDL2.tar.gz; fi
           tar -xzf SDL2.tar.gz -C "$OO_PS4_TOOLCHAIN"
       - name: Prepare package assets
         run: |
