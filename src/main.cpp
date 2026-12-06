@@ -68,10 +68,12 @@ int main(int argc,char**argv){
  if(e.type==SDL_JOYDEVICEADDED&&rawJoystick==nullptr){rawJoystick=SDL_JoystickOpen(e.jdevice.which);if(rawJoystick)logStage("RAW_JOYSTICK_HOTPLUG_OPEN_OK");}
  if(e.type==SDL_JOYDEVICEREMOVED&&rawJoystick&&e.jdevice.which==SDL_JoystickInstanceID(rawJoystick)){SDL_JoystickClose(rawJoystick);rawJoystick=nullptr;logStage("RAW_JOYSTICK_REMOVED");}
  if(e.type==SDL_JOYHATMOTION){if(e.jhat.value&SDL_HAT_LEFT)selected=(selected+27)%28;else if(e.jhat.value&SDL_HAT_RIGHT)selected=(selected+1)%28;else if(e.jhat.value&SDL_HAT_UP)selected=(selected+24)%28;else if(e.jhat.value&SDL_HAT_DOWN)selected=(selected+4)%28;}
+ // DualShock 4 raw SDL joystick button indices: Cross=1, Circle=2, Triangle=3, Options=9.
+ if(e.type==SDL_JOYBUTTONDOWN){switch(e.jbutton.button){case 1:c.press(selected);logStage("RAW_BUTTON_CROSS");break;case 2:c.back();logStage("RAW_BUTTON_CIRCLE");break;case 3:c.clear();logStage("RAW_BUTTON_TRIANGLE");break;case 9:run=false;logStage("RAW_BUTTON_OPTIONS");break;}}
  if(e.type==SDL_JOYAXISMOTION&&(e.jaxis.axis==0||e.jaxis.axis==1)){if(e.jaxis.axis==0&&e.jaxis.value < -16000)selected=(selected+27)%28;else if(e.jaxis.axis==0&&e.jaxis.value > 16000)selected=(selected+1)%28;else if(e.jaxis.axis==1&&e.jaxis.value < -16000)selected=(selected+24)%28;else if(e.jaxis.axis==1&&e.jaxis.value > 16000)selected=(selected+4)%28;}
  if(e.type==SDL_CONTROLLERDEVICEADDED&&controller==nullptr){if(SDL_IsGameController(e.cdevice.which)){controller=SDL_GameControllerOpen(e.cdevice.which);if(controller)logStage("GAMECONTROLLER_HOTPLUG_OPEN_OK");}}
  if(e.type==SDL_CONTROLLERDEVICEREMOVED&&controller&&e.cdevice.which==SDL_JoystickInstanceID(SDL_GameControllerGetJoystick(controller))){SDL_GameControllerClose(controller);controller=nullptr;logStage("GAMECONTROLLER_REMOVED");}
- if(e.type==SDL_CONTROLLERBUTTONDOWN){switch(e.cbutton.button){case SDL_CONTROLLER_BUTTON_A:c.press(selected);break;case SDL_CONTROLLER_BUTTON_B:c.back();break;case SDL_CONTROLLER_BUTTON_Y:c.clear();break;case SDL_CONTROLLER_BUTTON_START:run=false;break;}}}
+ }
  box(r,0,0,W,H,col(7,11,22));box(r,0,0,W,7,col(35,130,245));drawText(r,"PS4 CALCULATOR",72,34,5,col(238,245,255));drawText(r,"HISTORY + MEMORY",74,82,2,col(105,157,220));
  box(r,72,125,1136,166,col(14,23,42));box(r,72,125,1136,166,col(38,91,155),true);
  drawText(r,c.historyView?"HISTORY":"EXPRESSION",100,145,2,col(103,158,224));
