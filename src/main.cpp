@@ -58,6 +58,7 @@ int main(int argc,char**argv){
  if(controllerInit==0){int count=SDL_NumJoysticks();for(int i=0;i<count;i++){if(SDL_IsGameController(i)){controller=SDL_GameControllerOpen(i);if(controller){logStage("GAMECONTROLLER_OPEN_OK");break;}}}if(!controller)logStage("NO_GAMECONTROLLER_OPENED");}
  SDL_Joystick* rawJoystick=nullptr;
  SDL_JoystickEventState(SDL_ENABLE);
+ SDL_GameControllerEventState(SDL_ENABLE);
  {int count=SDL_NumJoysticks();for(int i=0;i<count;i++){rawJoystick=SDL_JoystickOpen(i);if(rawJoystick){logStage("RAW_JOYSTICK_OPEN_OK");break;}}if(!rawJoystick)logStage("NO_RAW_JOYSTICK_OPENED");}
  SDL_Window*w=SDL_CreateWindow("PS4 Calculator",SDL_WINDOWPOS_CENTERED,SDL_WINDOWPOS_CENTERED,W,H,SDL_WINDOW_SHOWN);if(!w){logStage("WINDOW_CREATE_FAILED");stayAlive();}
  logStage("WINDOW_CREATE_OK");
@@ -68,8 +69,9 @@ int main(int argc,char**argv){
  if(e.type==SDL_JOYDEVICEADDED&&rawJoystick==nullptr){rawJoystick=SDL_JoystickOpen(e.jdevice.which);if(rawJoystick)logStage("RAW_JOYSTICK_HOTPLUG_OPEN_OK");}
  if(e.type==SDL_JOYDEVICEREMOVED&&rawJoystick&&e.jdevice.which==SDL_JoystickInstanceID(rawJoystick)){SDL_JoystickClose(rawJoystick);rawJoystick=nullptr;logStage("RAW_JOYSTICK_REMOVED");}
  if(e.type==SDL_JOYHATMOTION){if(e.jhat.value&SDL_HAT_LEFT)selected=(selected+27)%28;else if(e.jhat.value&SDL_HAT_RIGHT)selected=(selected+1)%28;else if(e.jhat.value&SDL_HAT_UP)selected=(selected+24)%28;else if(e.jhat.value&SDL_HAT_DOWN)selected=(selected+4)%28;}
- // DualShock 4 raw SDL joystick button indices: Cross=1, Circle=2, Triangle=3, Options=9.
- if(e.type==SDL_JOYBUTTONDOWN){switch(e.jbutton.button){case 1:c.press(selected);logStage("RAW_BUTTON_CROSS");break;case 2:c.back();logStage("RAW_BUTTON_CIRCLE");break;case 3:c.clear();logStage("RAW_BUTTON_TRIANGLE");break;case 9:run=false;logStage("RAW_BUTTON_OPTIONS");break;}}
+ // Accept any raw joystick button as SELECT until the controller's exact mapping is confirmed.
+ if(e.type==SDL_JOYBUTTONDOWN){logStage("RAW_JOYSTICK_BUTTON_DOWN");c.press(selected);}
+ if(e.type==SDL_CONTROLLERBUTTONDOWN){if(e.cbutton.button==SDL_CONTROLLER_BUTTON_A||e.cbutton.button==SDL_CONTROLLER_BUTTON_X){logStage("GAMECONTROLLER_CONFIRM_BUTTON");c.press(selected);}else if(e.cbutton.button==SDL_CONTROLLER_BUTTON_B){c.back();}else if(e.cbutton.button==SDL_CONTROLLER_BUTTON_Y){c.clear();}else if(e.cbutton.button==SDL_CONTROLLER_BUTTON_START){run=false;}}
  if(e.type==SDL_JOYAXISMOTION&&(e.jaxis.axis==0||e.jaxis.axis==1)){if(e.jaxis.axis==0&&e.jaxis.value < -16000)selected=(selected+27)%28;else if(e.jaxis.axis==0&&e.jaxis.value > 16000)selected=(selected+1)%28;else if(e.jaxis.axis==1&&e.jaxis.value < -16000)selected=(selected+24)%28;else if(e.jaxis.axis==1&&e.jaxis.value > 16000)selected=(selected+4)%28;}
  if(e.type==SDL_CONTROLLERDEVICEADDED&&controller==nullptr){if(SDL_IsGameController(e.cdevice.which)){controller=SDL_GameControllerOpen(e.cdevice.which);if(controller)logStage("GAMECONTROLLER_HOTPLUG_OPEN_OK");}}
  if(e.type==SDL_CONTROLLERDEVICEREMOVED&&controller&&e.cdevice.which==SDL_JoystickInstanceID(SDL_GameControllerGetJoystick(controller))){SDL_GameControllerClose(controller);controller=nullptr;logStage("GAMECONTROLLER_REMOVED");}
