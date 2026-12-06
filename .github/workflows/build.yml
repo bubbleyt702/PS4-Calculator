@@ -76,11 +76,20 @@ jobs:
           rs="$(find "$OO_PS4_TOOLCHAIN" -name right.sprx -print -quit)"
           test -n "$rs"
           cp "$rs" sce_sys/about/right.sprx
-          # OpenOrbis requires these compatibility modules in every homebrew PKG.
-          test -s "$OO_PS4_TOOLCHAIN/bin/data/modules/libc.prx"
-          test -s "$OO_PS4_TOOLCHAIN/bin/data/modules/libSceFios2.prx"
-          cp "$OO_PS4_TOOLCHAIN/bin/data/modules/libc.prx" sce_module/libc.prx
-          cp "$OO_PS4_TOOLCHAIN/bin/data/modules/libSceFios2.prx" sce_module/libSceFios2.prx
+          # Locate the compatibility modules in the extracted toolchain.
+          # The release archive layout can differ from the source-tree layout.
+          echo "Searching OpenOrbis toolchain for compatibility modules..."
+          find "$OO_PS4_TOOLCHAIN" -type f \( -name 'libc.prx' -o -name 'libSceFios2.prx' \) -print
+          libc="$(find "$OO_PS4_TOOLCHAIN" -type f -name 'libc.prx' -print -quit)"
+          fios="$(find "$OO_PS4_TOOLCHAIN" -type f -name 'libSceFios2.prx' -print -quit)"
+          if [ -z "$libc" ] || [ -z "$fios" ]; then
+            echo "::error::OpenOrbis compatibility modules were not found in the downloaded toolchain archive."
+            find "$OO_PS4_TOOLCHAIN/bin" -maxdepth 5 -type d -print | sort
+            exit 1
+          fi
+          cp "$libc" sce_module/libc.prx
+          cp "$fios" sce_module/libSceFios2.prx
+          ls -l sce_module/
       - name: Build PKG
         run: |
           clangxx="$(find "$OO_PS4_TOOLCHAIN" -type f -name clang++ -print -quit)"
