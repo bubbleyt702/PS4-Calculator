@@ -1,4 +1,6 @@
 #include <SDL2/SDL.h>
+#include <orbis/Pad.h>
+#include <orbis/UserService.h>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -53,42 +55,78 @@ int main(int argc,char**argv){
  (void)argc;(void)argv;logStage("ENTRY");
  if(SDL_Init(SDL_INIT_VIDEO)!=0){logStage("SDL_VIDEO_INIT_FAILED");stayAlive();}
  logStage("SDL_VIDEO_INIT_OK");
- int controllerInit=SDL_InitSubSystem(SDL_INIT_GAMECONTROLLER);logStage(controllerInit==0?"SDL_CONTROLLER_INIT_OK":"SDL_CONTROLLER_INIT_FAILED_CONTINUING");
- SDL_GameController* controller=nullptr;
- if(controllerInit==0){int count=SDL_NumJoysticks();for(int i=0;i<count;i++){if(SDL_IsGameController(i)){controller=SDL_GameControllerOpen(i);if(controller){logStage("GAMECONTROLLER_OPEN_OK");break;}}}if(!controller)logStage("NO_GAMECONTROLLER_OPENED");}
- SDL_Joystick* rawJoystick=nullptr;
- SDL_JoystickEventState(SDL_ENABLE);
- SDL_GameControllerEventState(SDL_ENABLE);
- {int count=SDL_NumJoysticks();for(int i=0;i<count;i++){rawJoystick=SDL_JoystickOpen(i);if(rawJoystick){logStage("RAW_JOYSTICK_OPEN_OK");break;}}if(!rawJoystick)logStage("NO_RAW_JOYSTICK_OPENED");}
- SDL_Window*w=SDL_CreateWindow("PS4 Calculator",SDL_WINDOWPOS_CENTERED,SDL_WINDOWPOS_CENTERED,W,H,SDL_WINDOW_SHOWN);if(!w){logStage("WINDOW_CREATE_FAILED");stayAlive();}
+
+ // Use the PS4-native Pad API. SDL joystick indices vary by driver and are not reliable here.
+ OrbisUserServiceInitializeParams userParams{};
+ userParams.priority=ORBIS_KERNEL_PRIO_FIFO_LOWEST;
+ int userId=-1;
+ int userServiceResult=sceUserServiceInitialize(&userParams);
+ if(userServiceResult!=0)logStage("USER_SERVICE_INIT_FAILED");
+ if(sceUserServiceGetInitialUser(&userId)!=0||userId<0){logStage("GET_INITIAL_USER_FAILED");userId=-1;}
+ if(scePadInit()!=0)logStage("PAD_INIT_FAILED");
+ int padHandle=-1;
+ if(userId>=0)padHandle=scePadOpen(userId,ORBIS_PAD_PORT_TYPE_STANDARD,0,nullptr);
+ if(padHandle<0)logStage("PAD_OPEN_FAILED");
+ else logStage("NATIVE_PAD_OPEN_OK");
+
+ SDL_Window*w=SDL_CreateWindow("PS4 Calculator",SDL_WINDOWPOS_CENTERED,SDL_WINDOWPOS_CENTERED,W,H,SDL_WINDOW_SHOWN);
+ if(!w){logStage("WINDOW_CREATE_FAILED");if(padHandle>=0)scePadClose(padHandle);stayAlive();}
  logStage("WINDOW_CREATE_OK");
- SDL_Renderer*r=SDL_CreateRenderer(w,-1,SDL_RENDERER_ACCELERATED|SDL_RENDERER_PRESENTVSYNC);if(!r)r=SDL_CreateRenderer(w,-1,0);if(!r){logStage("RENDERER_CREATE_FAILED");stayAlive();}
+ SDL_Renderer*r=SDL_CreateRenderer(w,-1,SDL_RENDERER_ACCELERATED|SDL_RENDERER_PRESENTVSYNC);
+ if(!r)r=SDL_CreateRenderer(w,-1,0);
+ if(!r){logStage("RENDERER_CREATE_FAILED");if(padHandle>=0)scePadClose(padHandle);stayAlive();}
  logStage("RENDERER_CREATE_OK");
- SDL_RenderSetLogicalSize(r,W,H);Calculator c;int selected=0;bool run=true;float focusX=72.0f,focusY=312.0f;
- while(run){SDL_Event e;while(SDL_PollEvent(&e)){if(e.type==SDL_QUIT)run=false;if(e.type==SDL_KEYDOWN){auto k=e.key.keysym.sym;if(k==SDLK_ESCAPE)run=false;else if(k==SDLK_LEFT)selected=(selected+27)%28;else if(k==SDLK_RIGHT)selected=(selected+1)%28;else if(k==SDLK_UP)selected=(selected+24)%28;else if(k==SDLK_DOWN)selected=(selected+4)%28;else if(k==SDLK_RETURN||k==SDLK_SPACE)c.press(selected);else if(k>=SDLK_0&&k<=SDLK_9){char n[2]={(char)('0'+k-SDLK_0),0};c.digit(n);}else if(k==SDLK_BACKSPACE)c.back();else if(k==SDLK_PERIOD)c.decimal();else if(k==SDLK_PLUS)c.append("+");else if(k==SDLK_MINUS)c.append("-");else if(k==SDLK_SLASH)c.append("/");}
- if(e.type==SDL_JOYDEVICEADDED&&rawJoystick==nullptr){rawJoystick=SDL_JoystickOpen(e.jdevice.which);if(rawJoystick)logStage("RAW_JOYSTICK_HOTPLUG_OPEN_OK");}
- if(e.type==SDL_JOYDEVICEREMOVED&&rawJoystick&&e.jdevice.which==SDL_JoystickInstanceID(rawJoystick)){SDL_JoystickClose(rawJoystick);rawJoystick=nullptr;logStage("RAW_JOYSTICK_REMOVED");}
- if(e.type==SDL_JOYHATMOTION){if(e.jhat.value&SDL_HAT_LEFT)selected=(selected+27)%28;else if(e.jhat.value&SDL_HAT_RIGHT)selected=(selected+1)%28;else if(e.jhat.value&SDL_HAT_UP)selected=(selected+24)%28;else if(e.jhat.value&SDL_HAT_DOWN)selected=(selected+4)%28;}
- // DS4 raw joystick fallback: explicit button mappings only; never treat every button as confirm.
- if(e.type==SDL_JOYBUTTONDOWN){
-   const Uint8 b=e.jbutton.button;
-   if(b==1){logStage("RAW_DS4_CROSS_CONFIRM");c.press(selected);}
-   else if(b==2){logStage("RAW_DS4_CIRCLE_DELETE");c.back();}
-   else if(b==3){logStage("RAW_DS4_TRIANGLE_CLEAR");c.clear();}
-   else if(b==9){logStage("RAW_DS4_OPTIONS_EXIT");run=false;}
+ SDL_RenderSetLogicalSize(r,W,H);
+ Calculator c;int selected=0;bool run=true;float focusX=72.0f,focusY=312.0f;
+ OrbisPadData padData{};uint32_t previousButtons=0;
+ while(run){
+   SDL_Event e;
+   while(SDL_PollEvent(&e)){
+     if(e.type==SDL_QUIT)run=false;
+     if(e.type==SDL_KEYDOWN){
+       auto k=e.key.keysym.sym;
+       if(k==SDLK_ESCAPE)run=false;
+       else if(k==SDLK_LEFT)selected=(selected+27)%28;
+       else if(k==SDLK_RIGHT)selected=(selected+1)%28;
+       else if(k==SDLK_UP)selected=(selected+24)%28;
+       else if(k==SDLK_DOWN)selected=(selected+4)%28;
+       else if(k==SDLK_RETURN||k==SDLK_SPACE)c.press(selected);
+       else if(k>=SDLK_0&&k<=SDLK_9){char n[2]={(char)('0'+k-SDLK_0),0};c.digit(n);}
+       else if(k==SDLK_BACKSPACE)c.back();
+       else if(k==SDLK_PERIOD)c.decimal();
+       else if(k==SDLK_PLUS)c.append("+");
+       else if(k==SDLK_MINUS)c.append("-");
+       else if(k==SDLK_SLASH)c.append("/");
+     }
+   }
+
+   // Read one native controller snapshot and act only on newly pressed buttons.
+   if(padHandle>=0&&scePadReadState(padHandle,&padData)==0){
+     const uint32_t buttons=padData.buttons;
+     const uint32_t pressed=buttons&~previousButtons;
+     if(pressed&ORBIS_PAD_BUTTON_LEFT)selected=(selected+27)%28;
+     if(pressed&ORBIS_PAD_BUTTON_RIGHT)selected=(selected+1)%28;
+     if(pressed&ORBIS_PAD_BUTTON_UP)selected=(selected+24)%28;
+     if(pressed&ORBIS_PAD_BUTTON_DOWN)selected=(selected+4)%28;
+     if(pressed&ORBIS_PAD_BUTTON_CROSS){logStage("NATIVE_CROSS_CONFIRM");c.press(selected);}
+     if(pressed&ORBIS_PAD_BUTTON_CIRCLE){logStage("NATIVE_CIRCLE_DELETE");c.back();}
+     if(pressed&ORBIS_PAD_BUTTON_TRIANGLE){logStage("NATIVE_TRIANGLE_CLEAR");c.clear();}
+     if(pressed&ORBIS_PAD_BUTTON_OPTIONS){logStage("NATIVE_OPTIONS_EXIT");run=false;}
+     previousButtons=buttons;
+   }
+
+   box(r,0,0,W,H,col(7,11,22));box(r,0,0,W,7,col(35,130,245));drawText(r,"PS4 CALCULATOR",72,34,5,col(238,245,255));drawText(r,"HISTORY + MEMORY",74,82,2,col(105,157,220));
+   box(r,72,125,1136,166,col(14,23,42));box(r,72,125,1136,166,col(38,91,155),true);
+   drawText(r,c.historyView?"HISTORY":"EXPRESSION",100,145,2,col(103,158,224));
+   if(c.historyView){for(int h=0;h<c.historyCount;h++)drawText(r,c.history[h],100,180+h*17,2,col(235,242,252));if(!c.historyCount)drawText(r,"NO HISTORY",100,190,3,col(150,170,200));}
+   else{drawText(r,c.expression,100,183,3,col(190,210,238));drawText(r,c.result,100,224,5,c.error?col(255,105,105):col(255,255,255));}
+   const int left=72,top=312,bw=272,bh=48,gap=16;
+   for(int i=0;i<28;i++){int row=i/4,cc=i%4,x=left+cc*(bw+gap),y=top+row*(bh+8);bool chosen=i==selected;box(r,x,y,bw,bh,chosen?col(20,93,170):((i<8||i==23||i==27)?col(18,52,91):col(17,28,47)));box(r,x,y,bw,bh,chosen?col(100,174,245):col(37,65,99),true);int scale=strlen(keys[i])>2?2:3;int tw=(int)strlen(keys[i])*6*scale;drawText(r,keys[i],x+(bw-tw)/2,y+(bh-7*scale)/2,scale,col(245,249,255));}
+   drawText(r,"X SELECT   O DELETE   TRIANGLE CLEAR   OPTIONS EXIT",72,704,2,col(90,130,185));
+   float tx=72.0f+(selected%4)*(272+16),ty=312.0f+(selected/4)*(48+8);focusX+=(tx-focusX)*0.28f;focusY+=(ty-focusY)*0.28f;box(r,(int)focusX,(int)focusY,272,48,col(125,190,255),true);
+   SDL_RenderPresent(r);SDL_Delay(12);
  }
- if(e.type==SDL_CONTROLLERBUTTONDOWN){if(e.cbutton.button==SDL_CONTROLLER_BUTTON_A){logStage("GAMECONTROLLER_CROSS_CONFIRM");c.press(selected);}else if(e.cbutton.button==SDL_CONTROLLER_BUTTON_B){logStage("GAMECONTROLLER_CIRCLE_DELETE");c.back();}else if(e.cbutton.button==SDL_CONTROLLER_BUTTON_Y){logStage("GAMECONTROLLER_TRIANGLE_CLEAR");c.clear();}else if(e.cbutton.button==SDL_CONTROLLER_BUTTON_START){run=false;}}
- if(e.type==SDL_JOYAXISMOTION&&(e.jaxis.axis==0||e.jaxis.axis==1)){if(e.jaxis.axis==0&&e.jaxis.value < -16000)selected=(selected+27)%28;else if(e.jaxis.axis==0&&e.jaxis.value > 16000)selected=(selected+1)%28;else if(e.jaxis.axis==1&&e.jaxis.value < -16000)selected=(selected+24)%28;else if(e.jaxis.axis==1&&e.jaxis.value > 16000)selected=(selected+4)%28;}
- if(e.type==SDL_CONTROLLERDEVICEADDED&&controller==nullptr){if(SDL_IsGameController(e.cdevice.which)){controller=SDL_GameControllerOpen(e.cdevice.which);if(controller)logStage("GAMECONTROLLER_HOTPLUG_OPEN_OK");}}
- if(e.type==SDL_CONTROLLERDEVICEREMOVED&&controller&&e.cdevice.which==SDL_JoystickInstanceID(SDL_GameControllerGetJoystick(controller))){SDL_GameControllerClose(controller);controller=nullptr;logStage("GAMECONTROLLER_REMOVED");}
- }
- box(r,0,0,W,H,col(7,11,22));box(r,0,0,W,7,col(35,130,245));drawText(r,"PS4 CALCULATOR",72,34,5,col(238,245,255));drawText(r,"HISTORY + MEMORY",74,82,2,col(105,157,220));
- box(r,72,125,1136,166,col(14,23,42));box(r,72,125,1136,166,col(38,91,155),true);
- drawText(r,c.historyView?"HISTORY":"EXPRESSION",100,145,2,col(103,158,224));
- if(c.historyView){for(int h=0;h<c.historyCount;h++)drawText(r,c.history[h],100,180+h*17,2,col(235,242,252));if(!c.historyCount)drawText(r,"NO HISTORY",100,190,3,col(150,170,200));}
- else{drawText(r,c.expression,100,183,3,col(190,210,238));drawText(r,c.result,100,224,5,c.error?col(255,105,105):col(255,255,255));}
- const int left=72,top=312,bw=272,bh=48,gap=16;for(int i=0;i<28;i++){int row=i/4,cc=i%4,x=left+cc*(bw+gap),y=top+row*(bh+8);bool chosen=i==selected;box(r,x,y,bw,bh,chosen?col(20,93,170):((i<8||i==23||i==27)?col(18,52,91):col(17,28,47)));box(r,x,y,bw,bh,chosen?col(100,174,245):col(37,65,99),true);int scale=strlen(keys[i])>2?2:3;int tw=(int)strlen(keys[i])*6*scale;drawText(r,keys[i],x+(bw-tw)/2,y+(bh-7*scale)/2,scale,col(245,249,255));}
- drawText(r,"X SELECT   O DELETE   TRIANGLE CLEAR   OPTIONS EXIT",72,704,2,col(90,130,185));
-float tx=72.0f+(selected%4)*(272+16),ty=312.0f+(selected/4)*(48+8);focusX+=(tx-focusX)*0.28f;focusY+=(ty-focusY)*0.28f;box(r,(int)focusX,(int)focusY,272,48,col(125,190,255),true);SDL_RenderPresent(r);SDL_Delay(12);}
- logStage("UI_LOOP_EXITED");if(rawJoystick)SDL_JoystickClose(rawJoystick);if(controller)SDL_GameControllerClose(controller);SDL_DestroyRenderer(r);SDL_DestroyWindow(w);SDL_Quit();logStage("SDL_CLEANUP_DONE");stayAlive();
+ logStage("UI_LOOP_EXITED");
+ if(padHandle>=0)scePadClose(padHandle);
+ SDL_DestroyRenderer(r);SDL_DestroyWindow(w);SDL_Quit();logStage("SDL_CLEANUP_DONE");stayAlive();
 }
