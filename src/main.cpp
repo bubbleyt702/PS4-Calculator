@@ -4,6 +4,9 @@
 #include <cstdlib>
 #include <cstring>
 
+static void logStage(const char* message){FILE* f=fopen("/data/PS4-Calculator.log","a");if(f){fprintf(f,"%s\n",message);fclose(f);}}
+static void stayAlive(){for(;;)SDL_Delay(1000);}
+
 static const int W=1280,H=720;
 static const char* keys[20]={"AC","DEL","/","X","7","8","9","-","4","5","6","+","1","2","3","=","0","00",".","%"};
 static SDL_Color col(int r,int g,int b){return SDL_Color{(Uint8)r,(Uint8)g,(Uint8)b,255};}
@@ -29,9 +32,14 @@ struct Calculator{
  void press(int i){if(i==0){clear();return;}if(i==1){back();return;}if(i==2){oper('/');return;}if(i==3){oper('X');return;}if(i==7){oper('-');return;}if(i==11){oper('+');return;}if(i==15){calc();return;}if(i==18){decimal();return;}if(i==19){if(!error){snprintf(display,sizeof(display),"%.10g",val()/100.0);fresh=true;}return;}digit(keys[i]);}
 };
 int main(int argc,char**argv){
- (void)argc;(void)argv;if(SDL_Init(SDL_INIT_VIDEO|SDL_INIT_GAMECONTROLLER)!=0)return 1;
- SDL_Window*w=SDL_CreateWindow("PS4 Calculator",SDL_WINDOWPOS_CENTERED,SDL_WINDOWPOS_CENTERED,W,H,SDL_WINDOW_SHOWN);if(!w){SDL_Quit();return 2;}
- SDL_Renderer*r=SDL_CreateRenderer(w,-1,SDL_RENDERER_ACCELERATED|SDL_RENDERER_PRESENTVSYNC);if(!r)r=SDL_CreateRenderer(w,-1,0);if(!r){SDL_DestroyWindow(w);SDL_Quit();return 3;}
+ (void)argc;(void)argv;logStage("ENTRY");
+ if(SDL_Init(SDL_INIT_VIDEO)!=0){logStage("SDL_VIDEO_INIT_FAILED");stayAlive();}
+ logStage("SDL_VIDEO_INIT_OK");
+ int controllerInit=SDL_InitSubSystem(SDL_INIT_GAMECONTROLLER);logStage(controllerInit==0?"SDL_CONTROLLER_INIT_OK":"SDL_CONTROLLER_INIT_FAILED_CONTINUING");
+ SDL_Window*w=SDL_CreateWindow("PS4 Calculator",SDL_WINDOWPOS_CENTERED,SDL_WINDOWPOS_CENTERED,W,H,SDL_WINDOW_SHOWN);if(!w){logStage("WINDOW_CREATE_FAILED");stayAlive();}
+ logStage("WINDOW_CREATE_OK");
+ SDL_Renderer*r=SDL_CreateRenderer(w,-1,SDL_RENDERER_ACCELERATED|SDL_RENDERER_PRESENTVSYNC);if(!r)r=SDL_CreateRenderer(w,-1,0);if(!r){logStage("RENDERER_CREATE_FAILED");stayAlive();}
+ logStage("RENDERER_CREATE_OK");
  SDL_RenderSetLogicalSize(r,W,H);Calculator c;int selected=0;bool run=true;
  while(run){SDL_Event e;while(SDL_PollEvent(&e)){if(e.type==SDL_QUIT)run=false;if(e.type==SDL_KEYDOWN){auto k=e.key.keysym.sym;if(k==SDLK_ESCAPE)run=false;else if(k==SDLK_LEFT)selected=(selected+19)%20;else if(k==SDLK_RIGHT)selected=(selected+1)%20;else if(k==SDLK_UP)selected=(selected+16)%20;else if(k==SDLK_DOWN)selected=(selected+4)%20;else if(k==SDLK_RETURN||k==SDLK_SPACE)c.press(selected);else if(k>=SDLK_0&&k<=SDLK_9){char n[2]={(char)('0'+k-SDLK_0),0};c.digit(n);}else if(k==SDLK_BACKSPACE)c.back();else if(k==SDLK_PERIOD)c.decimal();else if(k==SDLK_PLUS)c.oper('+');else if(k==SDLK_MINUS)c.oper('-');else if(k==SDLK_SLASH)c.oper('/');}
  if(e.type==SDL_CONTROLLERBUTTONDOWN){switch(e.cbutton.button){case SDL_CONTROLLER_BUTTON_DPAD_LEFT:selected=(selected+19)%20;break;case SDL_CONTROLLER_BUTTON_DPAD_RIGHT:selected=(selected+1)%20;break;case SDL_CONTROLLER_BUTTON_DPAD_UP:selected=(selected+16)%20;break;case SDL_CONTROLLER_BUTTON_DPAD_DOWN:selected=(selected+4)%20;break;case SDL_CONTROLLER_BUTTON_A:c.press(selected);break;case SDL_CONTROLLER_BUTTON_B:c.back();break;case SDL_CONTROLLER_BUTTON_Y:c.clear();break;case SDL_CONTROLLER_BUTTON_START:run=false;break;}}}
@@ -39,5 +47,5 @@ int main(int argc,char**argv){
  box(r,72,145,1136,150,col(15,24,44));box(r,72,145,1136,150,col(28,104,220),true);drawText(r,c.display,108,210,7,c.error?col(255,100,100):col(255,255,255));if(c.op){char o[2]={c.op,0};drawText(r,o,1080,205,5,col(70,160,255));}
  const int left=72,top=320,bw=272,bh=66,gap=16;for(int i=0;i<20;i++){int row=i/4,cc=i%4,x=left+cc*(bw+gap),y=top+row*(bh+10);bool chosen=i==selected;box(r,x,y,bw,bh,chosen?col(20,105,220):((i<4||i==15)?col(18,68,130):col(20,30,51)));box(r,x,y,bw,bh,chosen?col(120,190,255):col(38,70,112),true);int scale=strlen(keys[i])>1?3:5;int tw=(int)strlen(keys[i])*6*scale;drawText(r,keys[i],x+(bw-tw)/2,y+(bh-7*scale)/2,scale,col(245,249,255));}
  drawText(r,"X SELECT   O DELETE   TRIANGLE CLEAR   OPTIONS EXIT",72,680,2,col(90,130,185));SDL_RenderPresent(r);SDL_Delay(12);}
- SDL_DestroyRenderer(r);SDL_DestroyWindow(w);SDL_Quit();return 0;
+ logStage("UI_LOOP_EXITED");SDL_DestroyRenderer(r);SDL_DestroyWindow(w);SDL_Quit();logStage("SDL_CLEANUP_DONE");stayAlive();
 }
