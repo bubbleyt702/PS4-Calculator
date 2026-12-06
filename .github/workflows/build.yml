@@ -88,13 +88,16 @@ jobs:
           echo "=== PKG validation ==="
           "$OO_PS4_TOOLCHAIN/bin/linux/PkgTool.Core" pkg_validate --verbose "$pkg"
           echo "=== PKG entries ==="
-          "$OO_PS4_TOOLCHAIN/bin/linux/PkgTool.Core" pkg_listentries "$pkg"
+          "$OO_PS4_TOOLCHAIN/bin/linux/PkgTool.Core" pkg_listentries "$pkg" > pkg-entries.txt
+          entries="$(cat pkg-entries.txt)"
+          cat pkg-entries.txt
           echo "=== Extracted package file tree ==="
           "$OO_PS4_TOOLCHAIN/bin/linux/PkgTool.Core" pkg_extract --verbose "$pkg" extracted
           find extracted -maxdepth 5 -type f -printf '%P (%s bytes)\\n' | sort
           test -s extracted/uroot/eboot.bin
-          test -s extracted/uroot/sce_sys/param.sfo
-          test -s extracted/uroot/sce_sys/icon0.png
+          test -s extracted/uroot/sce_sys/about/right.sprx
+          echo "$entries" | grep -q 'PARAM_SFO'
+          echo "$entries" | grep -q 'ICON0_PNG'
       - name: Upload PS4 package artifact
         uses: actions/upload-artifact@v4
         with:
