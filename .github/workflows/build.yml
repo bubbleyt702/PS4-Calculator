@@ -1,0 +1,57 @@
+name: Build PS4 Calculator
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y make curl libicu-dev clang lld python3 librsvg2-bin
+      - name: Install libssl1.1 for PkgTool.Core
+        run: |
+          base="http://security.ubuntu.com/ubuntu/pool/main/o/openssl/"
+          ver="$(curl -fsSL "$base" | grep -oE 'libssl1\.1_1\.1\.1f-[0-9a-z.~+]+_amd64\.deb' | sed -E 's/^libssl1\.1_(.*)_amd64\.deb$/\1/' | sort -V | tail -1)"
+          test -n "$ver"
+          curl -fsSL -o libssl1.1.deb "${base}libssl1.1_${ver}_amd64.deb"
+          sudo dpkg -i libssl1.1.deb || sudo apt-get install -f -y
+      - name: Download OpenOrbis Toolchain v0.5.4
+        run: |
+          curl -fsSL https://github.com/OpenOrbis/OpenOrbis-PS4-Toolchain/releases/download/v0.5.4/toolchain-llvm-18.tar.gz -o oo.tar.gz
+          mkdir -p "$HOME/oo"
+          tar -xzf oo.tar.gz -C "$HOME/oo"
+          root="$(dirname "$(find "$HOME/oo" -name link.x -print -quit)")"
+          test -n "$root"
+          echo "OO_PS4_TOOLCHAIN=$root" >> "$GITHUB_ENV"
+      - name: Install SDL2 PS4 port
+        run: |
+          curl -fsSL https://github.com/OpenOrbis/SDL-PS4/releases/download/v1.0/SDL2.tar.gz -o SDL2.tar.gz
+          tar -xzf SDL2.tar.gz -C "$OO_PS4_TOOLCHAIN"
+      - name: Prepare package assets
+        run: |
+          mkdir -p sce_sys/about
+          rsvg-convert -w 512 -h 512 assets/icon0.svg -o sce_sys/icon0.png
+          rs="$(find "$OO_PS4_TOOLCHAIN" -name right.sprx -print -quit)"
+          test -n "$rs"
+          cp "$rs" sce_sys/about/right.sprx
+      - name: Build PKG
+        run: |
+          clangxx="$(find "$OO_PS4_TOOLCHAIN" -type f -name clang++ -print -quit)"
+          lld="$(find "$OO_PS4_TOOLCHAIN" -type f -name ld.lld -print -quit)"
+          make CXX="${clangxx:-clang++}" LD="${lld:-ld.lld}"
+      - name: Upload PS4 package
+        uses: actions/upload-artifact@v4
+        with:
+          name: PS4-Calculator-v1.0
+          path: |
+            *.pkg
+            eboot.bin
+            sce_sys/icon0.png
+          if-no-files-found: error
+          retention-days: 30
