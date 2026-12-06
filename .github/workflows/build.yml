@@ -16,11 +16,9 @@ jobs:
           sudo apt-get install -y make curl libicu-dev clang lld python3 librsvg2-bin
       - name: Install libssl1.1 for PkgTool.Core
         run: |
-          base="http://security.ubuntu.com/ubuntu/pool/main/o/openssl/"
-          ver="$(curl -fsSL "$base" | grep -oE 'libssl1\.1_1\.1\.1f-[0-9a-z.~+]+_amd64\.deb' | sed -E 's/^libssl1\.1_(.*)_amd64\.deb$/\1/' | sort -V | tail -1)"
-          test -n "$ver"
-          curl -fsSL -o libssl1.1.deb "${base}libssl1.1_${ver}_amd64.deb"
-          sudo dpkg -i libssl1.1.deb || sudo apt-get install -f -y
+          url="https://archive.ubuntu.com/ubuntu/pool/main/o/openssl/libssl1.1_1.1.1f-1ubuntu2.24_amd64.deb"
+          curl -fL --retry 3 --retry-delay 2 "$url" -o libssl1.1.deb
+          sudo dpkg -i libssl1.1.deb
       - name: Download OpenOrbis Toolchain v0.5.4
         run: |
           curl -fsSL https://github.com/OpenOrbis/OpenOrbis-PS4-Toolchain/releases/download/v0.5.4/toolchain-llvm-18.tar.gz -o oo.tar.gz
