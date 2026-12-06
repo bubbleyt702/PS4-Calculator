@@ -54,13 +54,17 @@ int main(int argc,char**argv){
  if(SDL_Init(SDL_INIT_VIDEO)!=0){logStage("SDL_VIDEO_INIT_FAILED");stayAlive();}
  logStage("SDL_VIDEO_INIT_OK");
  int controllerInit=SDL_InitSubSystem(SDL_INIT_GAMECONTROLLER);logStage(controllerInit==0?"SDL_CONTROLLER_INIT_OK":"SDL_CONTROLLER_INIT_FAILED_CONTINUING");
+ SDL_GameController* controller=nullptr;
+ if(controllerInit==0){int count=SDL_NumJoysticks();for(int i=0;i<count;i++){if(SDL_IsGameController(i)){controller=SDL_GameControllerOpen(i);if(controller){logStage("GAMECONTROLLER_OPEN_OK");break;}}}if(!controller)logStage("NO_GAMECONTROLLER_OPENED");}
  SDL_Window*w=SDL_CreateWindow("PS4 Calculator",SDL_WINDOWPOS_CENTERED,SDL_WINDOWPOS_CENTERED,W,H,SDL_WINDOW_SHOWN);if(!w){logStage("WINDOW_CREATE_FAILED");stayAlive();}
  logStage("WINDOW_CREATE_OK");
  SDL_Renderer*r=SDL_CreateRenderer(w,-1,SDL_RENDERER_ACCELERATED|SDL_RENDERER_PRESENTVSYNC);if(!r)r=SDL_CreateRenderer(w,-1,0);if(!r){logStage("RENDERER_CREATE_FAILED");stayAlive();}
  logStage("RENDERER_CREATE_OK");
  SDL_RenderSetLogicalSize(r,W,H);Calculator c;int selected=0;bool run=true;float focusX=72.0f,focusY=312.0f;
  while(run){SDL_Event e;while(SDL_PollEvent(&e)){if(e.type==SDL_QUIT)run=false;if(e.type==SDL_KEYDOWN){auto k=e.key.keysym.sym;if(k==SDLK_ESCAPE)run=false;else if(k==SDLK_LEFT)selected=(selected+27)%28;else if(k==SDLK_RIGHT)selected=(selected+1)%28;else if(k==SDLK_UP)selected=(selected+24)%28;else if(k==SDLK_DOWN)selected=(selected+4)%28;else if(k==SDLK_RETURN||k==SDLK_SPACE)c.press(selected);else if(k>=SDLK_0&&k<=SDLK_9){char n[2]={(char)('0'+k-SDLK_0),0};c.digit(n);}else if(k==SDLK_BACKSPACE)c.back();else if(k==SDLK_PERIOD)c.decimal();else if(k==SDLK_PLUS)c.append("+");else if(k==SDLK_MINUS)c.append("-");else if(k==SDLK_SLASH)c.append("/");}
- if(e.type==SDL_CONTROLLERBUTTONDOWN){switch(e.cbutton.button){case SDL_CONTROLLER_BUTTON_DPAD_LEFT:selected=(selected+19)%20;break;case SDL_CONTROLLER_BUTTON_DPAD_RIGHT:selected=(selected+1)%20;break;case SDL_CONTROLLER_BUTTON_DPAD_UP:selected=(selected+16)%20;break;case SDL_CONTROLLER_BUTTON_DPAD_DOWN:selected=(selected+4)%20;break;case SDL_CONTROLLER_BUTTON_A:c.press(selected);break;case SDL_CONTROLLER_BUTTON_B:c.back();break;case SDL_CONTROLLER_BUTTON_Y:c.clear();break;case SDL_CONTROLLER_BUTTON_START:run=false;break;}}}
+ if(e.type==SDL_CONTROLLERDEVICEADDED&&controller==nullptr){if(SDL_IsGameController(e.cdevice.which)){controller=SDL_GameControllerOpen(e.cdevice.which);if(controller)logStage("GAMECONTROLLER_HOTPLUG_OPEN_OK");}}
+ if(e.type==SDL_CONTROLLERDEVICEREMOVED&&controller&&e.cdevice.which==SDL_JoystickInstanceID(SDL_GameControllerGetJoystick(controller))){SDL_GameControllerClose(controller);controller=nullptr;logStage("GAMECONTROLLER_REMOVED");}
+ if(e.type==SDL_CONTROLLERBUTTONDOWN){switch(e.cbutton.button){case SDL_CONTROLLER_BUTTON_DPAD_LEFT:selected=(selected+27)%28;break;case SDL_CONTROLLER_BUTTON_DPAD_RIGHT:selected=(selected+1)%28;break;case SDL_CONTROLLER_BUTTON_DPAD_UP:selected=(selected+24)%28;break;case SDL_CONTROLLER_BUTTON_DPAD_DOWN:selected=(selected+4)%28;break;case SDL_CONTROLLER_BUTTON_A:c.press(selected);break;case SDL_CONTROLLER_BUTTON_B:c.back();break;case SDL_CONTROLLER_BUTTON_Y:c.clear();break;case SDL_CONTROLLER_BUTTON_START:run=false;break;}}}
  box(r,0,0,W,H,col(7,11,22));box(r,0,0,W,7,col(35,130,245));drawText(r,"PS4 CALCULATOR",72,34,5,col(238,245,255));drawText(r,"HISTORY + MEMORY",74,82,2,col(105,157,220));
  box(r,72,125,1136,166,col(14,23,42));box(r,72,125,1136,166,col(38,91,155),true);
  drawText(r,c.historyView?"HISTORY":"EXPRESSION",100,145,2,col(103,158,224));
@@ -69,5 +73,5 @@ int main(int argc,char**argv){
  const int left=72,top=312,bw=272,bh=48,gap=16;for(int i=0;i<28;i++){int row=i/4,cc=i%4,x=left+cc*(bw+gap),y=top+row*(bh+8);bool chosen=i==selected;box(r,x,y,bw,bh,chosen?col(20,93,170):((i<8||i==23||i==27)?col(18,52,91):col(17,28,47)));box(r,x,y,bw,bh,chosen?col(100,174,245):col(37,65,99),true);int scale=strlen(keys[i])>2?2:3;int tw=(int)strlen(keys[i])*6*scale;drawText(r,keys[i],x+(bw-tw)/2,y+(bh-7*scale)/2,scale,col(245,249,255));}
  drawText(r,"X SELECT   O DELETE   TRIANGLE CLEAR   OPTIONS EXIT",72,704,2,col(90,130,185));
 float tx=72.0f+(selected%4)*(272+16),ty=312.0f+(selected/4)*(48+8);focusX+=(tx-focusX)*0.28f;focusY+=(ty-focusY)*0.28f;box(r,(int)focusX,(int)focusY,272,48,col(125,190,255),true);SDL_RenderPresent(r);SDL_Delay(12);}
- logStage("UI_LOOP_EXITED");SDL_DestroyRenderer(r);SDL_DestroyWindow(w);SDL_Quit();logStage("SDL_CLEANUP_DONE");stayAlive();
+ logStage("UI_LOOP_EXITED");if(controller)SDL_GameControllerClose(controller);SDL_DestroyRenderer(r);SDL_DestroyWindow(w);SDL_Quit();logStage("SDL_CLEANUP_DONE");stayAlive();
 }
